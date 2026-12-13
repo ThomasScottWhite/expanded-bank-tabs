@@ -50,13 +50,13 @@ final class ExpandedViewRenderer
 	private static final String EXPAND_GROUP = "Expand bank tab group";
 
 	private final BankTagsAdapter bankTags;
-	private final BankTabGroupManager groupManager;
+	private final ExpandedBankTabsConfig config;
 
 	@Inject
-	ExpandedViewRenderer(BankTagsAdapter bankTags, BankTabGroupManager groupManager)
+	ExpandedViewRenderer(BankTagsAdapter bankTags, ExpandedBankTabsConfig config)
 	{
 		this.bankTags = bankTags;
-		this.groupManager = groupManager;
+		this.config = config;
 	}
 
 	RenderResult render(Widget layer, Widget bankContent, List<ExpandedViewGroup> groups,
@@ -118,7 +118,8 @@ final class ExpandedViewRenderer
 	{
 		String groupId = viewGroup.getId();
 		int groupTop = y;
-		Widget header = createText(layer, viewGroup.getName(), panelX + 10, y, Math.max(1, width - 20),
+		String headerText = viewGroup.getName() + (viewGroup.isCollapsed() ? " +" : "");
+		Widget header = createText(layer, headerText, panelX + 10, y, Math.max(1, width - 20),
 			ExpandedViewLayout.GROUP_HEADER_HEIGHT, JagexColors.DARK_ORANGE_INTERFACE_TEXT);
 		header.setFontId(FontID.BOLD_12);
 		header.setXTextAlignment(WidgetTextAlignment.CENTER);
@@ -127,15 +128,39 @@ final class ExpandedViewRenderer
 		registry.registerGroupHeader(header, groupId);
 		addDragOptions(header);
 		header.setHasListener(true);
-		if (groupId != null)
+		if (groupId == null)
 		{
-			BankTabGroup group = groupManager.find(groupId);
-			header.setAction(GROUP_MENU_RENAME, RENAME_GROUP);
-			header.setAction(GROUP_MENU_DELETE, DELETE_GROUP);
-			header.setAction(GROUP_MENU_COLLAPSE,
-				group != null && group.isCollapsed() ? EXPAND_GROUP : COLLAPSE_GROUP);
+			header.setAction(1, viewGroup.isCollapsed() ? EXPAND_GROUP : COLLAPSE_GROUP);
 			header.setNoClickThrough(true);
-			header.setOnOpListener((JavaScriptCallback) listener::onGroupOperation);
+			header.setOnOpListener((JavaScriptCallback) event ->
+				listener.onGroupOperation(event, GROUP_MENU_COLLAPSE));
+		}
+		else
+		{
+			boolean collapseOnClick = config.collapseGroupsOnClick();
+			header.setAction(collapseOnClick ? GROUP_MENU_COLLAPSE : GROUP_MENU_RENAME, RENAME_GROUP);
+			header.setAction(GROUP_MENU_DELETE, DELETE_GROUP);
+			header.setAction(collapseOnClick ? GROUP_MENU_RENAME : GROUP_MENU_COLLAPSE,
+				viewGroup.isCollapsed() ? EXPAND_GROUP : COLLAPSE_GROUP);
+			header.setNoClickThrough(true);
+			// Capture this generation's mapping so a setting change cannot make an
+			// already-open menu execute a different action than its displayed label.
+			header.setOnOpListener((JavaScriptCallback) event ->
+			{
+				int operation = event.getOp() - 1;
+				if (collapseOnClick)
+				{
+					if (operation == GROUP_MENU_RENAME)
+					{
+						operation = GROUP_MENU_COLLAPSE;
+					}
+					else if (operation == GROUP_MENU_COLLAPSE)
+					{
+						operation = GROUP_MENU_RENAME;
+					}
+				}
+				listener.onGroupOperation(event, operation);
+			});
 		}
 		header.revalidate();
 		registerScrollable(header, y, registry, listener);
@@ -290,7 +315,7 @@ final class ExpandedViewRenderer
 		void onCreateGroup();
 		void onCreateTab(String groupId);
 		void onTabOperation(ScriptEvent event, String tag);
-		void onGroupOperation(ScriptEvent event);
+		void onGroupOperation(ScriptEvent event, int operation);
 	}
 
 	static final class RenderResult

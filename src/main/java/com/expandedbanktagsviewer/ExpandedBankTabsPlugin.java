@@ -4,6 +4,7 @@ import com.google.inject.Provides;
 import java.util.List;
 import javax.inject.Inject;
 import net.runelite.api.Client;
+import net.runelite.api.MenuAction;
 import net.runelite.api.ScriptEvent;
 import net.runelite.api.ScriptID;
 import net.runelite.api.events.MenuOptionClicked;
@@ -189,7 +190,7 @@ public class ExpandedBankTabsPlugin extends Plugin
 		return configManager.getConfig(ExpandedBankTabsConfig.class);
 	}
 
-	@Subscribe
+	@Subscribe(priority = -10)
 	public void onScriptPostFired(ScriptPostFired event)
 	{
 		log.trace("Bank UI script completed: id={}, visible={}, panelPresent={}",
@@ -199,6 +200,10 @@ public class ExpandedBankTabsPlugin extends Plugin
 			case ScriptID.BANKMAIN_INIT:
 			case ScriptID.BANKMAIN_FINISHBUILDING:
 			case ScriptID.BANKMAIN_SIZE_CHECK:
+				// Closing potion storage can finish rebuilding the normal items
+				// after our page has opened. Reapply visibility before this frame is
+				// drawn; the queued geometry refresh alone leaves a frame of icons.
+				restoreExpandedViewAfterBankTagsLayout();
 				requestRefresh();
 				break;
 			case ScriptID.BANKMAIN_POPUP_TAB_DRAW:
@@ -229,6 +234,15 @@ public class ExpandedBankTabsPlugin extends Plugin
 			return;
 		}
 
+		if (!BankViewState.allowsExpandedView(client) || (expandedViewVisible && bankTags.getActiveTag() != null))
+		{
+			leaveExpandedView(false);
+			toggleController.maintain(liveParent, config.enabled() && BankViewState.allowsChest(client),
+				false, toggleListener);
+			toggleController.pollFallbackClick();
+			return;
+		}
+
 		if (parent != liveParent)
 		{
 			log.debug("Bank content parent changed on client tick; old={}, new={}",
@@ -240,6 +254,9 @@ public class ExpandedBankTabsPlugin extends Plugin
 		toggleController.maintain(parent, config.enabled(), expandedViewVisible, toggleListener);
 		if (expandedViewVisible && config.enabled())
 		{
+			// Keep visibility in sync without replacing widgets or interrupting a
+			// click/drag when another bank update has made item children visible.
+			hideBankItems();
 			// Reattaching the layer deletes the previous render generation. Keep the
 			// widget that received mouse-down alive until RuneLite has resolved the
 			// press as either a click or a drag.
@@ -289,7 +306,8 @@ public class ExpandedBankTabsPlugin extends Plugin
 		}
 		if (CONFIG_GROUP.equals(group))
 		{
-			return GROUPS_KEY.equals(key) || ENABLED_KEY.equals(key);
+			return GROUPS_KEY.equals(key) || ENABLED_KEY.equals(key)
+				|| "collapseGroupsOnClick".equals(key) || "hideEmptyUngrouped".equals(key);
 		}
 		return false;
 	}
@@ -312,7 +330,7 @@ public class ExpandedBankTabsPlugin extends Plugin
 		}
 	}
 
-	@Subscribe
+	@Subscribe(priority = 10)
 	public void onMenuOptionClicked(MenuOptionClicked event)
 	{
 		String option = event.getMenuOption();
@@ -331,7 +349,12 @@ public class ExpandedBankTabsPlugin extends Plugin
 			return;
 		}
 
-		if (option.startsWith("View tab") || option.equals("View all items") || option.equals("View tag tab"))
+		int component = event.getParam1();
+		if (option.startsWith("View tab") || option.equals("View all items") || option.equals("View tag tab")
+			|| option.equals("View tag tabs")
+			|| component == InterfaceID.Bankmain.WORNITEMS_BUTTON
+			|| component == InterfaceID.Bankmain.POTIONSTORE_BUTTON
+			|| component == InterfaceID.Bankmain.MENU_BUTTON)
 		{
 			if (widget != null && widgetRegistry.findTab(widget) != null)
 			{
@@ -339,9 +362,9 @@ public class ExpandedBankTabsPlugin extends Plugin
 				// selected Bank Tag. Closing here first destroys that callback source.
 				return;
 			}
-			// Do not remove the dynamic layer while RuneLite is still traversing
-			// the widget tree for this menu action. The next client tick is safe.
-			clientThread.invokeLater(() -> setExpandedViewVisible(false));
+			// Restore before Bank Tags/native scripts apply their new filter, but
+			// keep the widget tree intact until the menu action has finished.
+			leaveExpandedView(true);
 		}
 	}
 
@@ -365,6 +388,13 @@ public class ExpandedBankTabsPlugin extends Plugin
 		Widget newParent = client.getWidget(InterfaceID.Bankmain.ITEMS_CONTAINER);
 		if (newParent == null)
 		{
+			return;
+		}
+		if (!BankViewState.allowsExpandedView(client))
+		{
+			leaveExpandedView(false);
+			toggleController.maintain(newParent, config.enabled() && BankViewState.allowsChest(client),
+				false, toggleListener);
 			return;
 		}
 
@@ -415,7 +445,7 @@ public class ExpandedBankTabsPlugin extends Plugin
 
 	private void restoreExpandedViewAfterBankTagsLayout()
 	{
-		if (!expandedViewVisible || !config.enabled())
+		if (!expandedViewVisible || !config.enabled() || !BankViewState.allowsExpandedView(client))
 		{
 			return;
 		}
@@ -440,7 +470,7 @@ public class ExpandedBankTabsPlugin extends Plugin
 	private boolean ensureExpandedLayer()
 	{
 		return widgetSession.ensureLayer(parent, toggleController.getLayerParent(), expandedViewVisible,
-			config.enabled(), this::clearExpandedWidgetReferences);
+			config.enabled() && BankViewState.allowsExpandedView(client), this::clearExpandedWidgetReferences);
 	}
 
 	private void hideExpandedLayer()
@@ -461,14 +491,64 @@ public class ExpandedBankTabsPlugin extends Plugin
 
 	private void toggleExpandedView()
 	{
-		if (!config.enabled())
+		if (!config.enabled() || !BankViewState.allowsChest(client))
 		{
+			return;
+		}
+		if (BankViewState.isPotionStorageOpen(client))
+		{
+			// Use the game's close action, just as Bank Tags does when opening a
+			// sidebar tag. Changing BANK_CURRENTTAB alone leaves deposits routed
+			// to potion storage even when its widgets are no longer visible.
+			client.menuAction(-1, InterfaceID.Bankmain.POTIONSTORE_BUTTON,
+				MenuAction.CC_OP, 1, -1, "Potion store", "");
+			clientThread.invokeLater(() ->
+			{
+				if (config.enabled() && BankViewState.allowsExpandedView(client))
+				{
+					refresh();
+					setExpandedViewVisible(true);
+					requestRefresh();
+				}
+			});
 			return;
 		}
 		setExpandedViewVisible(!expandedViewVisible);
 		// Bank Tags may finish rebuilding its sidebar after the toggle callback
 		// returns. Reapply the chest action after that rebuild as well.
 		requestRefresh();
+	}
+
+	private void leaveExpandedView(boolean restoreItems)
+	{
+		if (!expandedViewVisible)
+		{
+			return;
+		}
+		expandedViewVisible = false;
+		expandedScrollOffset = 0;
+		expandedRebuildQueued = false;
+		if (restoreItems)
+		{
+			restoreBankItems();
+			restoreBankTitle();
+		}
+		else
+		{
+			widgetSession.forgetBankItems();
+			widgetSession.forgetTitle();
+		}
+		hideExpandedLayer();
+		scrollbarController.hide();
+		updateToggle();
+		configManager.setConfiguration(CONFIG_GROUP, EXPANDED_VIEW_OPEN_KEY, false);
+		clientThread.invokeLater(() ->
+		{
+			if (!expandedViewVisible)
+			{
+				removeExpandedWidgets();
+			}
+		});
 	}
 
 	private void setExpandedViewVisible(boolean visible)
@@ -522,7 +602,7 @@ public class ExpandedBankTabsPlugin extends Plugin
 
 	private void rebuildExpandedView()
 	{
-		if (parent == null || !expandedViewVisible || !config.enabled())
+		if (parent == null || !expandedViewVisible || !config.enabled() || !BankViewState.allowsExpandedView(client))
 		{
 			log.debug("Skipping rebuild: parentPresent={}, visible={}, enabled={}",
 				parent != null, expandedViewVisible, config.enabled());
@@ -574,9 +654,9 @@ public class ExpandedBankTabsPlugin extends Plugin
 				}
 
 				@Override
-				public void onGroupOperation(ScriptEvent event)
+				public void onGroupOperation(ScriptEvent event, int operation)
 				{
-					actions.handleGroupOperation(event,
+					actions.handleGroupOperation(operation,
 						widgetRegistry.getGroupHeaderId(event.getSource()), actionsHost);
 				}
 			});
@@ -719,7 +799,7 @@ public class ExpandedBankTabsPlugin extends Plugin
 
 	private void updateToggle()
 	{
-		toggleController.updateState(config.enabled(), expandedViewVisible);
+		toggleController.updateState(config.enabled() && BankViewState.allowsChest(client), expandedViewVisible);
 	}
 
 	private void hideBankItems()

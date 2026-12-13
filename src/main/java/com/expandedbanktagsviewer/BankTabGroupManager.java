@@ -31,6 +31,7 @@ final class BankTabGroupManager
 	private final List<BankTabGroup> groups = new ArrayList<>();
 	private final List<String> ungroupedTabs = new ArrayList<>();
 	private int ungroupedIndex;
+	private boolean ungroupedCollapsed;
 
 	@Inject
 	BankTabGroupManager(ConfigManager configManager, Gson gson)
@@ -45,6 +46,7 @@ final class BankTabGroupManager
 		groups.clear();
 		ungroupedTabs.clear();
 		ungroupedIndex = 0;
+		ungroupedCollapsed = false;
 		String json = configManager.getConfiguration(CONFIG_GROUP, CONFIG_KEY);
 		if (json == null || json.isEmpty())
 		{
@@ -104,6 +106,7 @@ final class BankTabGroupManager
 			ungroupedIndex = storage.version == STORAGE_VERSION && storage.ungroupedIndex != null
 				? storage.ungroupedIndex : groups.size();
 			ungroupedIndex = Math.max(0, Math.min(groups.size(), ungroupedIndex));
+			ungroupedCollapsed = storage.ungroupedCollapsed;
 			log.debug("Loaded {} groups, {} explicitly ordered ungrouped tabs, ungroupedIndex={}",
 				groups.size(), ungroupedTabs.size(), ungroupedIndex);
 		}
@@ -179,12 +182,23 @@ final class BankTabGroupManager
 
 	void toggleCollapsed(String id)
 	{
+		if (id == null)
+		{
+			ungroupedCollapsed = !ungroupedCollapsed;
+			save();
+			return;
+		}
 		BankTabGroup group = find(id);
 		if (group != null)
 		{
 			group.setCollapsed(!group.isCollapsed());
 			save();
 		}
+	}
+
+	boolean isUngroupedCollapsed()
+	{
+		return ungroupedCollapsed;
 	}
 
 	void assign(String tag, String groupId)
@@ -500,6 +514,7 @@ final class BankTabGroupManager
 		storage.groups = groups;
 		storage.ungroupedTabs = new ArrayList<>(ungroupedTabs);
 		storage.ungroupedIndex = ungroupedIndex;
+		storage.ungroupedCollapsed = ungroupedCollapsed;
 		String json = gson.toJson(storage);
 		log.debug("Persisting expanded groups: groups={}, ungroupedTabs={}, ungroupedIndex={}, bytes={}",
 			groups.size(), ungroupedTabs.size(), ungroupedIndex, json.length());
@@ -534,5 +549,6 @@ final class BankTabGroupManager
 		private List<BankTabGroup> groups = new ArrayList<>();
 		private List<String> ungroupedTabs = new ArrayList<>();
 		private Integer ungroupedIndex;
+		private boolean ungroupedCollapsed;
 	}
 }

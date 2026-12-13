@@ -22,12 +22,14 @@ final class ExpandedViewModelFactory
 
 	private final BankTagsAdapter bankTags;
 	private final BankTabGroupManager groupManager;
+	private final ExpandedBankTabsConfig config;
 
 	@Inject
-	ExpandedViewModelFactory(BankTagsAdapter bankTags, BankTabGroupManager groupManager)
+	ExpandedViewModelFactory(BankTagsAdapter bankTags, BankTabGroupManager groupManager, ExpandedBankTabsConfig config)
 	{
 		this.bankTags = bankTags;
 		this.groupManager = groupManager;
+		this.config = config;
 	}
 
 	List<ExpandedViewGroup> create()
@@ -50,12 +52,13 @@ final class ExpandedViewModelFactory
 			}
 		}
 		int ungroupedIndex = groupManager.getUngroupedIndex();
+		List<BankTab> ungrouped = orderedUngrouped(allTabs, tabsByTag, assignedTags);
 		for (int i = 0; i <= customGroups.size(); ++i)
 		{
-			if (i == ungroupedIndex)
+			if (i == ungroupedIndex && (!config.hideEmptyUngrouped() || !ungrouped.isEmpty()))
 			{
 				result.add(new ExpandedViewGroup(UNGROUPED_NAME, null,
-					orderedUngrouped(allTabs, tabsByTag, assignedTags), false));
+					ungrouped, groupManager.isUngroupedCollapsed()));
 			}
 
 			if (i < customGroups.size())

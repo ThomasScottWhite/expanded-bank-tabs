@@ -21,7 +21,7 @@ def runHome = providers.gradleProperty('runeLiteHome')
 
 dependencies {
 	testImplementation 'junit:junit:4.13.2'
-	testImplementation 'org.mockito:mockito-core:4.11.0'
+	testImplementation 'org.mockito:mockito-inline:4.11.0'
 
 	// Local development can compile against the shaded client produced by the
 	// RuneLite fork. Plugin Hub replaces this with its normal client dependency.
@@ -34,6 +34,7 @@ dependencies {
 	} else {
 		compileOnly group: 'net.runelite', name: 'client', version: runeLiteVersion
 		testImplementation group: 'net.runelite', name: 'client', version: runeLiteVersion
+		testRuntimeOnly group: 'net.runelite', name: 'jshell', version: runeLiteVersion
 	}
 }
 
@@ -48,10 +49,10 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.register('run', JavaExec) {
 	dependsOn tasks.named('testClasses')
-	if (!localClientJar.isPresent()) {
-		throw new GradleException('The run task needs -PruneLiteClientJar=<path-to-client-shaded.jar> for local development.')
+	classpath = sourceSets.test.runtimeClasspath
+	if (localClientJar.isPresent()) {
+		classpath += files(localClientJar.get())
 	}
-	classpath = sourceSets.test.runtimeClasspath + files(localClientJar.get())
 	mainClass = 'com.expandedbanktagsviewer.ExpandedBankTabsTest'
 	jvmArgs '-ea'
 	if (runHome.isPresent()) {

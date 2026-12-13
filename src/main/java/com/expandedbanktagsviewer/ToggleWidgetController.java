@@ -21,9 +21,11 @@ final class ToggleWidgetController
 {
 	static final String TOGGLE_OPTION = "Toggle expanded bank tabs";
 	static final String NEW_TAB_OPTION = "New tag tab";
+	static final String IMPORT_TAB_OPTION = "Import tag tab";
 
 	private static final int TOGGLE_OP = 1;
 	private static final int NEW_TAB_OP = 2;
+	private static final int IMPORT_TAB_OP = 3;
 
 	private final Client client;
 	private final ClientThread clientThread;
@@ -40,6 +42,7 @@ final class ToggleWidgetController
 	private boolean mouseDown;
 	private int lastToggleTick = -1;
 	private int lastNewTabTick = -1;
+	private int lastImportTick = -1;
 	private Listener listener;
 
 	@Inject
@@ -105,7 +108,8 @@ final class ToggleWidgetController
 		boolean currentMouseDown = client.getMouseCurrentButton() == 1;
 		Point mouse = client.getMouseCanvasPosition();
 		Rectangle bounds = hitbox == null ? null : hitbox.getBounds();
-		if (currentMouseDown && !mouseDown && mouse != null && bounds != null
+		if (enabled && layer != null && !layer.isHidden()
+			&& currentMouseDown && !mouseDown && mouse != null && bounds != null
 			&& bounds.contains(mouse.getX(), mouse.getY()))
 		{
 			handleToggleClick();
@@ -128,6 +132,11 @@ final class ToggleWidgetController
 		if (NEW_TAB_OPTION.equals(option))
 		{
 			clientThread.invokeLater(this::handleNewTabClick);
+			return true;
+		}
+		if (IMPORT_TAB_OPTION.equals(option))
+		{
+			clientThread.invokeLater(this::handleImportTabClick);
 			return true;
 		}
 		return false;
@@ -217,6 +226,7 @@ final class ToggleWidgetController
 		hitbox.setName("");
 		hitbox.setAction(TOGGLE_OP, TOGGLE_OPTION);
 		hitbox.setAction(NEW_TAB_OP, NEW_TAB_OPTION);
+		hitbox.setAction(IMPORT_TAB_OP, IMPORT_TAB_OPTION);
 		hitbox.setHasListener(true);
 		hitbox.setNoClickThrough(true);
 		hitbox.setOnOpListener((JavaScriptCallback) this::handleOperation);
@@ -357,6 +367,9 @@ final class ToggleWidgetController
 			case NEW_TAB_OP:
 				handleNewTabClick();
 				break;
+			case IMPORT_TAB_OP:
+				handleImportTabClick();
+				break;
 			default:
 				break;
 		}
@@ -365,7 +378,7 @@ final class ToggleWidgetController
 	private void handleToggleClick()
 	{
 		int tick = client.getTickCount();
-		if (lastToggleTick != tick && listener != null)
+		if (enabled && lastToggleTick != tick && listener != null)
 		{
 			lastToggleTick = tick;
 			listener.toggleExpandedView();
@@ -375,10 +388,42 @@ final class ToggleWidgetController
 	private void handleNewTabClick()
 	{
 		int tick = client.getTickCount();
-		if (lastNewTabTick != tick && listener != null)
+		if (enabled && lastNewTabTick != tick && listener != null)
 		{
 			lastNewTabTick = tick;
 			listener.createBankTab();
+		}
+	}
+
+	private void handleImportTabClick()
+	{
+		int tick = client.getTickCount();
+		if (!enabled || lastImportTick == tick)
+		{
+			return;
+		}
+		Widget content = client.getWidget(InterfaceID.Bankmain.ITEMS_CONTAINER);
+		Widget newTab = content == null ? null : getLiveNewTabWidget(content);
+		String[] actions = newTab == null ? null : newTab.getActions();
+		Object[] callback = newTab == null ? null : newTab.getOnOpListener();
+		if (actions == null || callback == null || callback.length == 0)
+		{
+			return;
+		}
+		for (int index = 0; index < actions.length; index++)
+		{
+			if (IMPORT_TAB_OPTION.equals(actions[index]))
+			{
+				lastImportTick = tick;
+				// Reuse Bank Tags' live import handler, including clipboard parsing,
+				// layouts, duplicate handling and sidebar updates. Resolve its current
+				// action index instead of depending on a private TabInterface constant.
+				client.createScriptEventBuilder(callback)
+					.setSource(newTab)
+					.setOp(index + 1)
+					.build().run();
+				return;
+			}
 		}
 	}
 

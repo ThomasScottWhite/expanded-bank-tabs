@@ -75,15 +75,24 @@ final class ExpandedBankTabActions
 		}
 	}
 
-	void handleGroupOperation(ScriptEvent event, String groupId, Host host)
+	void handleGroupOperation(int operation, String groupId, Host host)
 	{
+		if (groupId == null)
+		{
+			if (operation == ExpandedViewRenderer.GROUP_MENU_COLLAPSE)
+			{
+				groupManager.toggleCollapsed(null);
+				clientThread.invokeLater(host::rebuildExpandedView);
+			}
+			return;
+		}
 		BankTabGroup group = groupManager.find(groupId);
 		if (group == null)
 		{
 			return;
 		}
 
-		switch (event.getOp() - 1)
+		switch (operation)
 		{
 			case ExpandedViewRenderer.GROUP_MENU_RENAME:
 				renameGroup(group, host);

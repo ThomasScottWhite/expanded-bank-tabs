@@ -188,6 +188,12 @@ final class ExpandedWidgetSession
 		}
 	}
 
+	void forgetBankItems()
+	{
+		// Another bank view has already rebuilt visibility. Its state now wins.
+		hiddenBankItems.clear();
+	}
+
 	void showExpandedTitle(String title)
 	{
 		Widget bankTitle = client.getWidget(InterfaceID.Bankmain.TITLE);

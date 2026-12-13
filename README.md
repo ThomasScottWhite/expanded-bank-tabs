@@ -32,9 +32,9 @@ Ungrouped bank tabs can also be collapsed, and their collapsed state is saved.
 to keep that section visible when it has no tabs.
 
 Selecting a sidebar tag, the Bank Tags home page, a normal bank tab, equipment,
-or potion storage closes the expanded page. The chest stays available in potion
-storage; clicking it closes potion storage before opening the expanded page.
-The chest is hidden while viewing equipment.
+or potion storage closes the expanded page. The chest is hidden while viewing
+equipment or potion storage. Close those views to return to the bank items and
+use the chest again.
 
 ## Compatibility
 

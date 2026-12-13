@@ -5,7 +5,6 @@ import java.util.ArrayDeque;
 import java.util.Queue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.runelite.api.Client;
-import net.runelite.api.MenuAction;
 import net.runelite.api.ScriptID;
 import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.MenuOptionClicked;
@@ -150,7 +149,7 @@ public class BankViewTransitionTest
 	}
 
 	@Test
-	public void nativeViewsKeepTheirVisibilityAndOnlyEquipmentDisablesChest() throws Exception
+	public void nativeViewsKeepTheirVisibilityAndDisableChest() throws Exception
 	{
 		for (int id : new int[]{InterfaceID.Bankmain.WORNITEMS_CONTAINER,
 			InterfaceID.Bankmain.POTIONSTORE_CONTAINER})
@@ -161,7 +160,7 @@ public class BankViewTransitionTest
 			assertFalse(BankViewState.allowsExpandedView(client));
 			plugin.onClientTick(new ClientTick());
 			verify(toggle, atLeastOnce()).maintain(eq(content),
-				eq(id == InterfaceID.Bankmain.POTIONSTORE_CONTAINER), eq(false), any());
+				eq(false), eq(false), any());
 			flush();
 			verify(session, never()).restoreBankItems();
 			when(client.getWidget(id)).thenReturn(null);
@@ -170,45 +169,41 @@ public class BankViewTransitionTest
 	}
 
 	@Test
-	public void potionStorageChestClosesStorageBeforeOpeningExpandedPage() throws Exception
+	public void queuedChestClickDoesNotOpenExpandedPageDuringPotionStorage() throws Exception
 	{
 		set("expandedViewVisible", false);
-		Widget storage = mock(Widget.class);
-		AtomicBoolean storageOpen = new AtomicBoolean(true);
-		when(storage.isHidden()).thenAnswer(invocation -> !storageOpen.get());
-		when(content.isHidden()).thenAnswer(invocation -> storageOpen.get());
-		when(client.getWidget(InterfaceID.Bankmain.POTIONSTORE_CONTAINER)).thenReturn(storage);
-		assertTrue(BankViewState.allowsChest(client));
-		assertFalse(BankViewState.allowsExpandedView(client));
 		plugin.onClientTick(new ClientTick());
 		ArgumentCaptor<ToggleWidgetController.Listener> listener =
 			ArgumentCaptor.forClass(ToggleWidgetController.Listener.class);
 		verify(toggle).maintain(eq(content), eq(true), eq(false), listener.capture());
-		doAnswer(invocation -> { storageOpen.set(false); return null; })
-			.when(client).menuAction(-1, InterfaceID.Bankmain.POTIONSTORE_BUTTON,
-				MenuAction.CC_OP, 1, -1, "Potion store", "");
-		listener.getValue().toggleExpandedView();
-		verify(client).menuAction(-1, InterfaceID.Bankmain.POTIONSTORE_BUTTON,
-			MenuAction.CC_OP, 1, -1, "Potion store", "");
-		assertFalse(isExpanded());
-		flush();
-		assertTrue(isExpanded());
-		assertFalse(storageOpen.get());
-	}
 
-	@Test
-	public void chestDoesNotRenderExpandedPageIfPotionStorageHasNotClosed() throws Exception
-	{
-		set("expandedViewVisible", false);
-		when(client.getWidget(InterfaceID.Bankmain.POTIONSTORE_CONTAINER)).thenReturn(mock(Widget.class));
-		plugin.onClientTick(new ClientTick());
-		ArgumentCaptor<ToggleWidgetController.Listener> listener =
-			ArgumentCaptor.forClass(ToggleWidgetController.Listener.class);
-		verify(toggle).maintain(eq(content), eq(true), eq(false), listener.capture());
+		Widget storage = mock(Widget.class);
+		when(client.getWidget(InterfaceID.Bankmain.POTIONSTORE_CONTAINER)).thenReturn(storage);
+		when(content.isHidden()).thenReturn(true);
+		assertFalse(BankViewState.allowsChest(client));
 		listener.getValue().toggleExpandedView();
 		flush();
 		assertFalse(isExpanded());
 		verify(session, never()).ensureLayer(any(), any(), anyBoolean(), anyBoolean(), any());
+		verify(storage, never()).setHidden(anyBoolean());
+		verify(client, never()).setVarbit(anyInt(), anyInt());
+	}
+
+	@Test
+	public void chestBecomesAvailableAfterUserClosesPotionStorage() throws Exception
+	{
+		set("expandedViewVisible", false);
+		Widget storage = mock(Widget.class);
+		when(client.getWidget(InterfaceID.Bankmain.POTIONSTORE_CONTAINER)).thenReturn(storage);
+		when(content.isHidden()).thenReturn(true);
+		plugin.onClientTick(new ClientTick());
+		verify(toggle).maintain(eq(content), eq(false), eq(false), any());
+
+		when(storage.isHidden()).thenReturn(true);
+		when(content.isHidden()).thenReturn(false);
+		assertTrue(BankViewState.allowsChest(client));
+		plugin.onClientTick(new ClientTick());
+		verify(toggle).maintain(eq(content), eq(true), eq(false), any());
 	}
 
 	private boolean isExpanded() throws Exception

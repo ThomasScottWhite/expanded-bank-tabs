@@ -4,7 +4,6 @@ import com.google.inject.Provides;
 import java.util.List;
 import javax.inject.Inject;
 import net.runelite.api.Client;
-import net.runelite.api.MenuAction;
 import net.runelite.api.ScriptEvent;
 import net.runelite.api.ScriptID;
 import net.runelite.api.events.MenuOptionClicked;
@@ -493,24 +492,6 @@ public class ExpandedBankTabsPlugin extends Plugin
 	{
 		if (!config.enabled() || !BankViewState.allowsChest(client))
 		{
-			return;
-		}
-		if (BankViewState.isPotionStorageOpen(client))
-		{
-			// Use the game's close action, just as Bank Tags does when opening a
-			// sidebar tag. Changing BANK_CURRENTTAB alone leaves deposits routed
-			// to potion storage even when its widgets are no longer visible.
-			client.menuAction(-1, InterfaceID.Bankmain.POTIONSTORE_BUTTON,
-				MenuAction.CC_OP, 1, -1, "Potion store", "");
-			clientThread.invokeLater(() ->
-			{
-				if (config.enabled() && BankViewState.allowsExpandedView(client))
-				{
-					refresh();
-					setExpandedViewVisible(true);
-					requestRefresh();
-				}
-			});
 			return;
 		}
 		setExpandedViewVisible(!expandedViewVisible);

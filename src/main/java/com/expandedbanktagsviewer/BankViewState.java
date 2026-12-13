@@ -21,14 +21,8 @@ final class BankViewState
 
 	static boolean allowsChest(Client client)
 	{
-		Widget content = client.getWidget(InterfaceID.Bankmain.ITEMS_CONTAINER);
-		return content != null && !isVisible(client, InterfaceID.Bankmain.WORNITEMS_CONTAINER)
-			&& (!content.isHidden() || isPotionStorageOpen(client));
-	}
-
-	static boolean isPotionStorageOpen(Client client)
-	{
-		return isVisible(client, InterfaceID.Bankmain.POTIONSTORE_CONTAINER);
+		// Potion storage must be closed by the user before opening our page.
+		return allowsExpandedView(client);
 	}
 
 	private static boolean isVisible(Client client, int id)
